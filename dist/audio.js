@@ -1,6 +1,6 @@
 // Only one spoken instruction can be playing. Use the same audio element
 // throughout so later prompts also work with mobile autoplay restrictions.
-const sound = (() => {
+window.odysseyAudio = (() => {
   let muted = false, voiceId = 0, playing = "", queue = [], last = [], ctx, master, motor, music, noise, nextChord = 0;
   const speaker = new Audio('voice/welcome.mp3');
   speaker.preload = 'auto';

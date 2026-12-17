@@ -1,5 +1,18 @@
 'use strict';
 const $ = id => document.getElementById(id);
+// A failed audio download must not block launching, landing or resetting.
+const sound=window.odysseyAudio || {
+  start(){},engine(){},note(){},chime(){},win(){},pause(){},resume(){},toggle(){return true},
+  say(key){$('live').textContent=scripts[key]},
+  afterFact(key){this.say(key)},
+  clear(){$('live').textContent=''},
+  quietFlight(){this.clear()}
+};
+if(!window.odysseyAudio){
+  $('soundBtn').hidden=true;
+  $('fact').disabled=true;
+  $('fact').querySelector('svg').style.display='none';
+}
 const canvas = $('scene'), c = canvas.getContext('2d');
 const sky=$('sky');
 let skyDirty=true;
@@ -55,7 +68,8 @@ function setMode(next) {
   visible('sky',flight||mode==='descent');
   visible('title',mode==='title'); visible('intro',mode==='intro');
   visible('targets',flight); visible('bag',flight||ground);
-  visible('helpBtn',flight||ground); visible('surface',ground);
+  visible('helpBtn',mode==='title'||flight||ground); visible('surface',ground);
+  if(mode!=='title')visible('resetNotice',false);
   visible('bottom',flight||ground); visible('leave',mode==='code'||mode==='landed');
   visible('keys',mode==='code'); visible('reward',mode==='reward');
   visible('code',mode!=='reward');
@@ -673,11 +687,16 @@ function step(dt){
     }
   }
 }
+function panelHeading(){
+  return $('collection').hidden?'How to play':'My treasures · '+total()+' / 8';
+}
 function panel(collection){
   if($('modal').open)return;
   clearInput();sound.engine(0);
-  $('modalTitle').textContent=collection?'My treasures · '+total()+' / 8':'How to play';
   visible('collection',collection);visible('instructions',!collection);
+  $('modalTitle').textContent=panelHeading();
+  visible('goHome',mode!=='title');
+  $('resume').querySelector('span').textContent=mode==='title'?'Back to launch':'Keep playing';
   if(collection){
     $('collection').replaceChildren(...worlds.map(w=>{
       const collected=has('candies',w.id);
@@ -694,8 +713,43 @@ function panel(collection){
   }
   $('modal').showModal();sound.say(collection?'treasure':'how');
 }
+function showResetPrompt(confirming){
+  sound.clear();
+  visible('resetPrompt',confirming);
+  visible('panelBody',!confirming);
+  $('modal').classList.toggle('confirming',confirming);
+  $('modalTitle').textContent=confirming?'Reset game?':panelHeading();
+  if(confirming)$('modal').setAttribute('aria-describedby','resetDetails');
+  else $('modal').removeAttribute('aria-describedby');
+  if($('modal').open)$(confirming?'cancelReset':'resetBtn').focus();
+}
+let resetNoticeTimer;
+function restartFromEarth(){
+  progress.flags=progress.candies=0;
+  progress.visits.fill(0);
+  planet=2;factNumber=matched=heat=repel=guideAt=0;
+  near=exited=introStage=-1;
+  particles.length=0;
+  $('collection').replaceChildren();
+  closePanel(true);
+  visible('resetNotice',true);
+  clearTimeout(resetNoticeTimer);
+  resetNoticeTimer=setTimeout(()=>visible('resetNotice',false),3500);
+}
+function confirmReset(){
+  if(!$('modal').open || $('resetPrompt').hidden)return;
+  // Only this game's save belongs to us. Other site data is untouched.
+  try { localStorage.removeItem(saveKey); } catch {}
+  restartFromEarth();
+}
+window.addEventListener('storage',event=>{
+  // Prevent an old tab from writing the previous flags back after a reset.
+  if(event.key===saveKey && event.newValue===null)restartFromEarth();
+});
 function closePanel(home=false) {
-  $('modal').close();document.activeElement?.blur();sound.clear();waiting=0;
+  if($('modal').open)$('modal').close();
+  if(!$('resetPrompt').hidden)showResetPrompt(false);
+  document.activeElement?.blur();sound.clear();waiting=0;
   if(home)setMode('title');
   else if(mode==='code')sound.say('key'+worlds[planet].code[matched]);
   else if(mode==='landed')sound.say('flag');
@@ -723,6 +777,9 @@ $('action').onclick=action;
 $('leave').onclick=takeoff;
 $('bag').onclick=()=>panel(true);
 $('helpBtn').onclick=()=>panel(false);
+$('resetBtn').onclick=()=>showResetPrompt(true);
+$('cancelReset').onclick=()=>showResetPrompt(false);
+$('confirmReset').onclick=confirmReset;
 $('closeBtn').onclick=$('resume').onclick=()=>closePanel();
 $('goHome').onclick=()=>closePanel(true);
 $('modal').oncancel=e=>{e.preventDefault();closePanel()};
@@ -739,7 +796,10 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey||e.altKey||e.ctrlKey)return;
   const k=e.key;
   if($('modal').open){
-    if(k===' '){e.preventDefault();if(!e.repeat)closePanel()}
+    if(k==='Enter'&&e.repeat)e.preventDefault();
+    if(k===' ' && document.activeElement?.tagName!=='BUTTON'){
+      e.preventDefault();if(!e.repeat)closePanel();
+    }
     return;
   }
   if(k==='Enter'&&document.activeElement?.tagName==='BUTTON')return;

@@ -6,12 +6,13 @@ const vm = require('node:vm');
 const path = require('node:path');
 const read = f=>fs.readFileSync(path.join(__dirname,'dist',f),'utf8');
 const saves=new Map();
-function testContext(width,height) {
+function testContext(width,height,withSound=true) {
   const nodes={};
   const element=()=>({
     dataset:{},style:{},children:[],classList:{remove(){},toggle(){}},clientWidth:width,clientHeight:height,
     appendChild(el){this.children.push(el)},append(...els){this.children.push(...els)},replaceChildren(...els){this.children=els},
-    setAttribute(){},querySelector:element,animate(){},addEventListener(){},blur(){},
+    setAttribute(){},removeAttribute(){},querySelector:element,animate(){},addEventListener(){},blur(){},focus(){},
+    showModal(){this.open=true},close(){this.open=false},
     getContext:()=>({setTransform(){}})
   });
   const spoken=[];
@@ -19,9 +20,11 @@ function testContext(width,height) {
     document:{getElementById:id=>nodes[id]??=element(),createElement:element,querySelector:element,addEventListener(){},documentElement:element()},
     window:{addEventListener(){}},devicePixelRatio:1,matchMedia:()=>({matches:false}),
     Image:class {decode(){return Promise.resolve()}},requestAnimationFrame(){},performance:{now:()=>0},
-    localStorage:{getItem:key=>saves.get(key),setItem:(key,value)=>saves.set(key,value)},
-    sound:new Proxy({say:(...args)=>spoken.push(...args)},{get:(x,k)=>x[k]||(()=>{})}),assert,spoken
+    setTimeout(){},clearTimeout(){},
+    localStorage:{getItem:key=>saves.get(key),setItem:(key,value)=>saves.set(key,value),removeItem:key=>saves.delete(key)},
+    assert,spoken
   };
+  if(withSound)ctx.window.odysseyAudio=new Proxy({say:(...args)=>spoken.push(...args)},{get:(x,k)=>x[k]||(()=>{})});
   vm.createContext(ctx);
   vm.runInContext(read('data.js')+'\n'+read('game.js'),ctx);
   return code=>vm.runInContext(code,ctx);
@@ -143,3 +146,42 @@ steering(`
   assert.ok(ship.vx<0,'turns away immediately');
 `);
 console.log('Passed: steering and stopping at 30, 60, 120 and 144 Hz, assisted arrival and edge reversal.');
+
+// Only explicit confirmation may discard progress, even mid-code.
+const reset=testContext(1280,720);
+saves.set('unrelated','untouched');
+reset(`
+  assert.equal(total(),8);
+  planet=3;touchdown();digit(worlds[3].code[0]);
+  const before=localStorage.getItem(saveKey);
+  panel(false);$('resetBtn').onclick();$('cancelReset').onclick();
+  assert.equal(localStorage.getItem(saveKey),before);
+  assert.equal(matched,1);
+  assert.equal(total(),8);
+  $('resetBtn').onclick();$('modal').oncancel({preventDefault(){}});
+  assert.equal(localStorage.getItem(saveKey),before);
+  assert.equal(mode,'code');
+  panel(true);$('resetBtn').onclick();$('confirmReset').onclick();
+  assert.equal(mode,'title');
+  assert.equal(planet,2);assert.equal(matched,0);
+  assert.equal($('modal').open,false);
+  assert.equal(total(),0);assert.equal(progress.flags,0);
+  assert.ok(progress.visits.every(n=>n===0));
+  assert.equal(localStorage.getItem(saveKey),undefined);
+`);
+assert.equal(saves.get('unrelated'),'untouched');
+testContext(390,844)(`
+  assert.equal(total(),0);assert.equal(progress.flags,0);
+  for(const world of worlds){
+    planet=world.id;touchdown();
+    assert.equal(factNumber,0);
+    assert.equal(mode,'landed');
+  }
+`);
+console.log('Passed: cancel and Escape preserve progress, confirmed reset survives reload and restarts every planet.');
+testContext(1280,720,false)(`
+  start();beginFlight();land(3);touchdown();plant();
+  panel(false);$('resetBtn').onclick();$('confirmReset').onclick();
+  assert.equal(mode,'title');assert.equal(progress.flags,0);
+`);
+console.log('Passed: launch, landing and reset without the audio script.');

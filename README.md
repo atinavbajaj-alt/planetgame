@@ -11,6 +11,7 @@ Open `dist/index.html` in a browser to play. No build, account, server or instal
 - Press Space again to plant a flag. Type the four glowing digits in order or tap them on the number pad. A mistake leaves the previous digits intact.
 - Press Space after collecting the candy or Up whenever you want to take off.
 - The chest at top left opens the collection. The question mark opens help. Progress saves automatically in this browser when local storage is available.
+- To start over, open **?** or the treasure chest, select **Reset game**, then **Yes, reset**. This clears flags, candy and fact history for this copy of the game in the current browser.
 
 The Sun gently pushes the ship back. The four outer planets use imaginary cloud platforms. Sizes, colors, spacing and flight times are stylized for play. The narration and sounds are local. The game uses Kokoro's synthetic Heart voice, with device speech as a fallback.
 

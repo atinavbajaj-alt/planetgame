@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E🚀%3C/text%3E%3C/svg%3E">
   <link rel="preload" href="art/launch.png" as="image">
   <link rel="preload" href="fonts/exo.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -31,6 +31,7 @@
   <section id="title" aria-label="Start game">
     <div class="painting"></div>
     <div class="gleams" aria-hidden="true"></div>
+    <div class="glass" id="resetNotice" role="status" hidden>Game reset</div>
     <div class="brand">
       <h1 aria-label="Vihaan’s Space Odyssey">
         <span class="signature"><i></i>Vihaan’s<i></i></span>
@@ -66,20 +67,32 @@
   <dialog id="modal" aria-labelledby="modalTitle">
     <button class="circle" id="closeBtn" aria-label="Close"><svg><use href="#close"/></svg></button>
     <h2 id="modalTitle"></h2>
-    <div id="collection"></div>
-    <div id="instructions" hidden>
-      <p><b>↑ ↓ ← →</b> Fly in any direction or tap a planet to fly there.</p>
-      <p><kbd>Space</kbd> Land, plant your flag and take off.</p>
-      <p><b>1 2 3</b> Type or tap each glowing number to open the chest.</p>
-      <p><svg><use href="#sound"/></svg> Tap a planet fact to hear it again.</p>
+    <div id="panelBody">
+      <div id="collection"></div>
+      <div id="instructions" hidden>
+        <p><b>↑ ↓ ← →</b> Fly in any direction or tap a planet to fly there.</p>
+        <p><kbd>Space</kbd> Land, plant your flag and take off.</p>
+        <p><b>1 2 3</b> Type or tap each glowing number to open the chest.</p>
+        <p><svg><use href="#sound"/></svg> Tap a planet fact to hear it again.</p>
+      </div>
+      <button id="resume" class="primary"><svg><use href="#play"/></svg><span>Keep playing</span></button>
+      <div class="menuLinks">
+        <button id="goHome"><svg><use href="#home"/></svg>Title screen</button>
+        <button id="resetBtn"><svg><use href="#replay"/></svg>Reset game</button>
+      </div>
     </div>
-    <button id="resume" class="primary"><svg><use href="#play"/></svg>Keep playing</button>
-    <button id="goHome"><svg><use href="#home"/></svg>Title screen</button>
+    <div id="resetPrompt" hidden>
+      <p id="resetDetails">This will remove all flags and candies and restart the planet facts in this browser. Vihaan will start again on Earth.</p>
+      <div class="resetActions">
+        <button id="cancelReset" class="primary">Cancel</button>
+        <button id="confirmReset"><svg><use href="#replay"/></svg>Yes, reset</button>
+      </div>
+    </div>
   </dialog>
   <p id="live" class="sr" aria-live="polite"></p>
 </main>
 <script src="data.js?v=2"></script>
-<script src="audio.js?v=2"></script>
-<script src="game.js?v=3"></script>
+<script src="audio.js?v=3"></script>
+<script src="game.js?v=5"></script>
 </body>
 </html>

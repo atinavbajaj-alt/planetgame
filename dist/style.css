@@ -77,7 +77,17 @@ dialog::backdrop{background:#000817aa;backdrop-filter:blur(8px)}
 .item.locked span{background-image:url(art/worlds.png);opacity:.77}
 .item small{font-size:14px;color:#ffda96}
 #resume{margin-top:24px;font-size:18px}
-#goHome{display:flex;margin:22px auto 0;color:#c2d1e9}
+.menuLinks,.resetActions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap}
+.menuLinks{gap:0 1.6em;margin-top:13px;color:#c2d1e9}
+.menuLinks button{min-height:44px}
+.menuLinks button:hover{color:white}
+#resetNotice{position:absolute;top:var(--edge);left:var(--edge);padding:.7em 1em;color:var(--gold)}
+#modal.confirming{width:min(92vw,510px)}
+#resetDetails{font-size:clamp(17px,1.5vw,20px);line-height:1.5;color:#dae7f7;text-wrap:balance}
+.resetActions{gap:16px;margin-top:1.75em}
+.resetActions button{font-size:17px;min-height:50px;min-width:135px;padding:.75em 1.25em}
+#confirmReset{border:1px solid #ffa48085;background:#692d253d;color:#ffb69a;border-radius:99px}
+#confirmReset:hover{background:#8339317d}
 #instructions p{display:flex;align-items:center;gap:1em;text-align:left;font-size:clamp(16px,1.45vw,20px);margin:1.1em 0}
 #instructions b,#instructions kbd,#instructions svg{flex:none;width:5em;text-align:center;color:#ffd789}
 @media(max-aspect-ratio: 13/10){
