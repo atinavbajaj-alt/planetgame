@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Vihaan’s Space Odyssey</title>
+  <meta name="theme-color" content="#030e22">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E🚀%3C/text%3E%3C/svg%3E">
+  <link rel="preload" href="art/launch.png" as="image">
+  <link rel="preload" href="fonts/exo.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a5.5 5.5 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V5q0-1 1-1h4m6 0h4q1 0 1 1v4m0 6v4q0 1-1 1h-4m-6 0H5q-1 0-1-1v-4"/></symbol>
+  <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5M9 20v-5H4"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M5 4.8q0-3.1 2.8-1.6l13 7.2q2.7 1.6 0 3.2l-13 7.2Q5 22.3 5 19.2Z" stroke="none" fill="currentColor"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><path d="M7 8a5 5 0 1 1 7.8 4c-1.6 1.1-2.8 1.4-2.8 3m0 4v.2" stroke-width="2.4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 22V4q4-2 8 0t7 0v11q-3 2-7 0t-8 0"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7" stroke-width="2.4"/></symbol>
+  <symbol id="rocket" viewBox="0 0 24 24"><path d="M8 16C9 9 15 3 21 3c0 6-6 12-13 13ZM12 9H7l-4 5 5-1m7-1v5l-5 4 1-5m-4 1-4 4m12-12 .3-.3" /></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9M5 9v12h5v-6h4v6h5V9"/></symbol>
+  <symbol id="replay" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></symbol>
+</svg>
+<main id="game" data-view="title">
+  <canvas id="scene" aria-label="The solar system"></canvas>
+  <section id="title" aria-label="Start game">
+    <div class="painting"></div>
+    <div class="gleams" aria-hidden="true"></div>
+    <div class="brand">
+      <h1 aria-label="Vihaan’s Space Odyssey">
+        <span class="signature"><i></i>Vihaan’s<i></i></span>
+        <span class="logo first" data-text="Space">Space</span>
+        <span class="logo last" data-text="Odyssey">Odyssey</span>
+      </h1>
+      <button id="launch" class="primary"><svg><use href="#play"/></svg>Launch</button>
+      <div class="keyboard-hint">or press <kbd><svg><use href="#up"/></svg></kbd> to launch</div>
+    </div>
+  </section>
+  <nav id="tools" aria-label="Game controls">
+    <button class="circle" id="helpBtn" aria-label="How to play" title="How to play" hidden><svg><use href="#help"/></svg></button>
+    <button class="circle" id="soundBtn" aria-label="Mute sound" title="Mute sound"><svg><use href="#sound"/></svg></button>
+    <button class="circle" id="fullBtn" aria-label="Full screen" title="Full screen"><svg><use href="#expand"/></svg></button>
+  </nav>
+  <button id="bag" class="glass" aria-label="Show my treasures" hidden>
+    <span class="chestIcon"></span><span id="total">0 / 8</span>
+  </button>
+  <div id="intro" hidden><span>Earth</span><strong id="count">Ready?</strong></div>
+  <div id="targets"></div>
+  <section id="surface" hidden>
+    <div id="info"><h2 id="planet"></h2><button class="fact" id="fact"><svg><use href="#sound"/></svg><span></span></button></div>
+    <div id="code" aria-label="Treasure code"></div>
+    <div id="reward" hidden></div>
+  </section>
+  <div id="bottom" hidden>
+    <div id="hint" class="glass"><span class="arrows"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></span><span id="hintText">Fly to a planet</span></div>
+    <button id="action" class="primary" hidden><svg><use href="#flag"/></svg><span></span><kbd>Space</kbd></button>
+    <div id="keys" hidden></div>
+    <button class="glass" id="leave" hidden>Take off <kbd>↑</kbd></button>
+  </div>
+  <div id="shade"></div>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <button class="circle" id="closeBtn" aria-label="Close"><svg><use href="#close"/></svg></button>
+    <h2 id="modalTitle"></h2>
+    <div id="collection"></div>
+    <div id="instructions" hidden>
+      <p><b>↑ ↓ ← →</b> Fly in any direction or tap a planet to fly there.</p>
+      <p><kbd>Space</kbd> Land, plant your flag and take off.</p>
+      <p><b>1 2 3</b> Type or tap each glowing number to open the chest.</p>
+      <p><svg><use href="#sound"/></svg> Tap a planet fact to hear it again.</p>
+    </div>
+    <button id="resume" class="primary"><svg><use href="#play"/></svg>Keep playing</button>
+    <button id="goHome"><svg><use href="#home"/></svg>Title screen</button>
+  </dialog>
+  <p id="live" class="sr" aria-live="polite"></p>
+</main>
+<script src="data.js?v=2"></script>
+<script src="audio.js?v=2"></script>
+<script src="game.js?v=2"></script>
+</body>
+</html>
