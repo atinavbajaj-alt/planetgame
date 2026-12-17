@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const canvas = $('scene'), c = canvas.getContext('2d');
+const sky=$('sky');
+let skyDirty=true;
 const TAU = Math.PI * 2;
 const clamp = (n,lo=0,hi=1) => Math.max(lo, Math.min(hi,n));
 const ease = n => (n=clamp(n), n*n*(3-2*n));
@@ -10,6 +12,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const art = {};
 const resources = ['worlds','kit','space','land','clouds','treasures','open'].map(name => {
   const img = art[name] = new Image();
+  if(name==='space'||name==='worlds')img.onload=()=>{skyDirty=true};
   img.src='art/'+name+'.png';
   return img.decode().catch(()=>{});
 });
@@ -33,8 +36,9 @@ function remember(kind) {
 }
 let W,H,U,dpr,portrait,now=0,age=0,mode='title',planet=2,near=-1,goal=null;
 let matched=0,heat=0,repel=0,exited=-1,waiting=0,guideAt=0;
-const held=new Set(), impulse=new Map(), particles=[];
-const ship={x:0,y:0,vx:0,vy:0,angle:0,thrust:0};
+const held=new Set(), particles=[];
+let pendingTap=null;
+const ship={x:0,y:0,vx:0,vy:0,angle:0,heading:0,spin:0,thrust:0};
 const map=[], sun={}, stars=[];
 const moveKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 const pos = (el,x,y) => {el.style.left=x+'px';el.style.top=y+'px'};
@@ -43,11 +47,12 @@ function icon(button,name,label) {
   if(label){button.title=label;button.setAttribute('aria-label',label)}
 }
 function visible(el,on){$(el).hidden=!on}
-function clearInput(){held.clear();impulse.clear();goal=null}
+function clearInput(){held.clear();pendingTap=null;goal=null}
 function setMode(next) {
   mode=next;age=waiting=0;
   $('game').dataset.view=mode;
   const flight=mode==='flight',ground=['landed','code','reward'].includes(mode);
+  visible('sky',flight||mode==='descent');
   visible('title',mode==='title'); visible('intro',mode==='intro');
   visible('targets',flight); visible('bag',flight||ground);
   visible('helpBtn',flight||ground); visible('surface',ground);
@@ -94,7 +99,7 @@ function setupMap() {
     [[.145,.443,.029],[.246,.682,.042],[.346,.336,.049],[.471,.595,.037],[.594,.306,.075],[.718,.644,.062],[.817,.319,.045],[.92,.57,.044]];
   Object.assign(sun,portrait?{x:.47*W,y:-.028*H,r:U*.177}:{x:-.09*U,y:H*.516,r:U*.184});
   points.forEach(([x,y,r],i)=>{
-    map[i]={x:x*W,y:y*H,r:r*U};
+    map[i]={x:x*W,y:y*H,r:r*(portrait?Math.min(U,.84*H):U)};
   });
   [...map,sun].forEach(({x,y,r},i)=>{
     const size=Math.max(48,r*(i===5?3.15:2.5));
@@ -108,9 +113,14 @@ function resize() {
   U=portrait?Math.min(W*1.38,H):Math.min(W,H*1.83);
   dpr=Math.min(devicePixelRatio||1,2,2800/Math.max(W,H));
   canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+  sky.width=canvas.width;sky.height=canvas.height;skyDirty=true;
   c.setTransform(dpr,0,0,dpr,0,0);
   c.imageSmoothingQuality='high';
-  if(oldW){ship.x*=W/oldW;ship.y*=H/oldH}
+  if(oldW){
+    ship.x*=W/oldW;ship.y*=H/oldH;
+    ship.vx*=W/oldW;ship.vy*=H/oldH;
+    if(goal && goal.id==null){goal.x*=W/oldW;goal.y*=H/oldH}
+  }
   setupMap();layoutSurface();
   if(goal?.id!=null)goal=destination(goal.id);
 }
@@ -177,10 +187,25 @@ function start() {
 }
 function beginFlight() {
   sound.engine(0); particles.length=0; near=-1; heat=repel=0;
+  // Pick a clear departure lane, including on narrow screens where a
+  // straight-up launch can put the rocket over a neighboring planet.
   const p=map[planet],dir=planet>=6?-1:1;
-  ship.x=p.x+dir*(p.r+.047*U);ship.y=p.y-.055*U;
-  if(portrait){ship.x=p.x;ship.y=p.y-(p.r+.059*U)}
-  ship.vx=ship.vy=ship.thrust=0;ship.angle=dir*.82;
+  const heading=portrait?0:dir*Math.atan2(p.r+.047*U,.055*U);
+  const offset=portrait?p.r+.063*U:Math.hypot(p.r+.047*U,.055*U);
+  let best=-Infinity;
+  for(const turn of [0,1,-1,2,-2,3,-3,4]){
+    const a=heading+turn*Math.PI/4;
+    const x=p.x+offset*Math.sin(a), y=p.y-offset*Math.cos(a);
+    let room=Math.min(x,W-x,y,H-y,Math.hypot(x-sun.x,y-sun.y)-sun.r);
+    for(const other of map){
+      if(other!==p)room=Math.min(room,Math.hypot(x-other.x,y-other.y)-other.r);
+    }
+    if(room>best){
+      best=room;ship.x=x;ship.y=y;ship.angle=ship.heading=a;
+    }
+    if(room>.065*U)break;
+  }
+  ship.vx=ship.vy=ship.thrust=ship.spin=0;
   exited=planet;
   const first=mode==='intro';
   setMode('flight');if(first)sound.say('fly');
@@ -223,38 +248,104 @@ function approach(i) {
   near=i;refreshControls();
   if(i>=0){sound.quietFlight();sound.chime(1)}
 }
-function fly(dt) {
-  const on = k => held.has(k) || impulse.get(k)>now;
-  let dx=Number(on('ArrowRight'))-Number(on('ArrowLeft')),dy=Number(on('ArrowDown'))-Number(on('ArrowUp'));
-  if(dx||dy){goal=null;waiting=0}
-  if(goal){dx=goal.x-ship.x;dy=goal.y-ship.y}
-  const dist=Math.hypot(dx,dy);
-  if(dist){dx/=dist;dy/=dist}
-  let speed=U*(portrait?.24:.245);
-  if(near>=0)speed*=.57;
-  if(goal && goal.id===undefined)speed=Math.min(dist*4,speed);
+// Integrate toward a requested velocity, including the distance covered during
+// the change. A short tap starts braking on release, even on a slow display.
+function moveAxis(position, velocity, target, response, dt, low, high) {
+  // Gently decelerate before a screen edge. Never store velocity against it.
+  target=clamp(target,(low-position)*5,(high-position)*5);
+  const change=(target-velocity)*(-Math.expm1(-dt/response));
+  const next=position+target*dt-response*change;
+  let speed=velocity+change;
+  if((next<=low && speed<0)||(next>=high && speed>0))speed=0;
+  return [clamp(next,low,high),speed];
+}
+
+function turnShip(dx,dy,dt) {
+  // Keep the last heading after key-up so the nose finishes even a quick turn.
+  if(dx||dy){
+    const bearing=Math.atan2(dx,-dy);
+    const error=bearing-ship.angle;
+    let turn=Math.atan2(Math.sin(error),Math.cos(error));
+    if(Math.abs(turn)>Math.PI-.001 && Math.abs(ship.spin)>.01)
+      turn=Math.sign(ship.spin)*Math.abs(turn);
+    ship.heading=ship.angle+turn;
+  }
+  // Critically damped rotation with a bounded turn rate on reversals.
+  const offset=clamp(ship.angle-ship.heading,-1.2,1.2);
+  const rate=24, decay=Math.exp(-rate*dt), slope=ship.spin+rate*offset;
+  ship.angle+=(offset+slope*dt)*decay-offset;
+  ship.spin=(ship.spin-rate*slope*dt)*decay;
+}
+
+function flightInput(){
+  // The newest key on each axis wins when two fingers overlap.
+  let x=0,y=0;
+  for(const key of held){
+    if(key==='ArrowLeft')x=-1;
+    if(key==='ArrowRight')x=1;
+    if(key==='ArrowUp')y=-1;
+    if(key==='ArrowDown')y=1;
+  }
+  // Capture a complete press/release between two animation frames just once.
+  if(!held.size && pendingTap){
+    x=Number(pendingTap==='ArrowRight')-Number(pendingTap==='ArrowLeft');
+    y=Number(pendingTap==='ArrowDown')-Number(pendingTap==='ArrowUp');
+  }
+  pendingTap=null;
+  const length=Math.hypot(x,y)||1;
+  return {x:x/length,y:y/length};
+}
+
+function flightStep(dt,input) {
+  let dx=input.x,dy=input.y;
+  const cruise=U*(portrait?.24:.25);
+  let speed=cruise;
   const previousHeat=heat;
-  heat=Math.max(0,heat-dt*.44);repel=Math.max(0,repel-dt);
+  heat=Math.max(0,heat-dt*.44);
+  repel=Math.max(0,repel-dt);
   const sx=ship.x-sun.x,sy=ship.y-sun.y,range=Math.hypot(sx,sy);
   if(range<sun.r+U*.023&&!repel){
     heat=1;repel=1.15;goal=null;
     sound.say('sun');sound.note(162,.11,0,1.7,.11,'triangle');
   }
-  if(repel>0){dx=sx/range;dy=sy/range;speed=U*(.07+.15*repel)}
   if((previousHeat>.1)!==(heat>.1))refreshControls();
-  const factor=1-Math.exp(-dt*(dist?8:12));
-  ship.vx=mix(ship.vx,dx*speed,factor);ship.vy=mix(ship.vy,dy*speed,factor);
-  const margin=.03*U;
-  ship.x=clamp(ship.x+dt*ship.vx,margin,W-margin);
-  ship.y=clamp(ship.y+dt*ship.vy,margin,H-margin);
-  if(dx||dy){
-    const delta=Math.atan2(dx,-dy)-ship.angle;
-    ship.angle+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*11));
+  if(repel>0){
+    dx=sx/range;dy=sy/range;speed=U*(.07+.15*repel);
+  }else if(goal){
+    const gx=goal.x-ship.x,gy=goal.y-ship.y;
+    const distance=Math.hypot(gx,gy);
+    // Ease up to the rim of a planet instead of cutting speed on arrival.
+    const stopRadius=map[goal.id] ? map[goal.id].r+U*.032 : 0;
+    const remaining=distance-stopRadius;
+    if(remaining<U*.002){
+      goal=null;speed=0;
+    }else{
+      dx=gx/distance;dy=gy/distance;
+      speed=cruise*Math.tanh(remaining/(cruise*.32));
+    }
+  }else if(dx||dy){
+    let gap=Infinity;
+    for(const p of map)gap=Math.min(gap,Math.hypot(ship.x-p.x,ship.y-p.y)-p.r);
+    // Ease into precision steering continuously, independent of the land UI.
+    speed*=1-.32*ease((.075-gap/U)/.09);
   }
-  const actual=Math.hypot(ship.vx,ship.vy)/U;
-  ship.thrust=mix(ship.thrust,clamp(actual*4.5),factor);
+  const braking=!dx&&!dy;
+  const response=braking?.082:.093;
+  const margin=.03*U;
+  [ship.x,ship.vx]=moveAxis(ship.x,ship.vx,dx*speed,response,dt,margin,W-margin);
+  [ship.y,ship.vy]=moveAxis(ship.y,ship.vy,dy*speed,response,dt,margin,H-margin);
+  turnShip(dx,dy,dt);
+  const thrust=clamp(Math.hypot(ship.vx,ship.vy)/cruise);
+  ship.thrust=mix(ship.thrust,thrust,1-Math.exp(-dt*14));
+}
+
+function fly(dt) {
+  const input=flightInput();
+  if(input.x||input.y){goal=null;waiting=0}
+  // Keep the curved parts of a flight consistent on 30, 60 and 120 Hz screens.
+  const steps=Math.max(1,Math.ceil(dt*120));
+  for(let i=0;i<steps;i++)flightStep(dt/steps,input);
   sound.engine(ship.thrust*.36+heat*.5);
-  if(goal && !Number.isInteger(goal.id) && dist<U*.01)goal=null;
   let best=-1, gap=Infinity;
   for (let i=0;i<8;i++){
     const p=map[i],d=Math.hypot(ship.x-p.x,ship.y-p.y)-p.r;
@@ -266,26 +357,24 @@ function fly(dt) {
       best=i;gap=d;
     }
   }
-  if(goal && best===goal.id){goal=null;ship.vx*=.24;ship.vy*=.24}
   approach(best);
-  
 }
 
 // Rendering uses the same world coordinates for keyboard, touch and hit testing.
-function cover(img,sy=0,sh=img.naturalHeight,anchor=.5) {
+function cover(ctx,img,sy=0,sh=img.naturalHeight,anchor=.5) {
   if(!img.naturalWidth)return;
   const sw=img.naturalWidth,scale=Math.max(W/sw,H/sh);
-  c.drawImage(img,(sw-W/scale)*anchor,sy+(sh-H/scale)/2,W/scale,H/scale,0,0,W,H);
+  ctx.drawImage(img,(sw-W/scale)*anchor,sy+(sh-H/scale)/2,W/scale,H/scale,0,0,W,H);
 }
-function glow(x,y,r,color,fade='rgba(0,0,0,0)') {
-  const grad=c.createRadialGradient(x,y,0,x,y,r);
-  grad.addColorStop(0,color);grad.addColorStop(1,fade);
-  c.fillStyle=grad;c.fillRect(x-r,y-r,r*2,r*2);
+function glow(x,y,r,color,ctx=c) {
+  const grad=ctx.createRadialGradient(x,y,0,x,y,r);
+  grad.addColorStop(0,color);grad.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=grad;ctx.fillRect(x-r,y-r,r*2,r*2);
 }
-function orb(image,id,x,y,size) {
+function orb(image,id,x,y,size,ctx=c) {
   if(!image.naturalWidth)return;
   const side=image.naturalWidth/3;
-  c.drawImage(image,(id%3)*side+1,Math.floor(id/3)*side+1,side-2,side-2,x-size/2,y-size/2,size,size);
+  ctx.drawImage(image,(id%3)*side+1,Math.floor(id/3)*side+1,side-2,side-2,x-size/2,y-size/2,size,size);
 }
 function sparkle(x,y,r,color='#fff5d6') {
   c.fillStyle=color;c.beginPath();
@@ -373,50 +462,73 @@ function banner(x,y,h,full=true) {
   }
   c.restore();
 }
+// Paint stationary scenery and shadowed labels once at display resolution.
+// During flight only the transparent foreground needs a fresh frame.
+function paintSky(){
+  const bg=sky.getContext('2d');
+  bg.setTransform(dpr,0,0,dpr,0,0);
+  bg.imageSmoothingQuality='high';
+  bg.fillStyle='#040d20';bg.fillRect(0,0,W,H);
+  cover(bg,art.space);
+  bg.strokeStyle='#b8d9ff29';bg.lineWidth=1;
+  for(const p of map){
+    const r=Math.hypot(p.x-sun.x,p.y-sun.y);
+    bg.beginPath();bg.arc(sun.x,sun.y,r,0,TAU);bg.stroke();
+  }
+  const {x,y,r}=sun;
+  glow(x,y,r*1.68,'#ff861fa8',bg);
+  glow(x,y,r*1.3,'#ffc131e6',bg);
+  const font=clamp(U*.015,14,28);
+  const colors=['#9996b6','#edab56','#44bdf3','#ec6e3e','#eaa974','#fed580','#65edf1','#2872ff'];
+  map.forEach(({x,y,r},i)=>{
+    glow(x,y,r*1.59,colors[i]+'6c',bg);
+    orb(art.worlds,i,x,y,r*(i===5?4.23:2.35),bg);
+    bg.save();bg.textAlign='center';bg.fillStyle='#ebf3ff';
+    bg.font='600 '+font+'px Outfit, sans-serif';
+    bg.shadowColor='#01030b';bg.shadowBlur=5;
+    bg.fillText(worlds[i].name,x,y+r*1.16+font*1.26);
+    bg.restore();
+  });
+  // Reserve a little room for parallax so stars never slide over a planet.
+  for(const s of stars){
+    s.visible=!map.some((p,i)=>{
+      const radius=p.r*(i===5?2.05:1.12);
+      return Math.hypot(s.x*W-p.x,s.y*H-p.y)<radius+s.z*Math.hypot(W,H)/2;
+    });
+  }
+  skyDirty=false;
+}
+
 function drawMap(dt,zoom=0) {
+  if(skyDirty)paintSky();
+  c.clearRect(0,0,W,H);
   c.save();
   if(zoom>0){
     const p=map[planet],k=1+zoom*3.4;
     c.translate(mix(p.x,W/2,zoom),mix(p.y,H/2,zoom));c.scale(k,k);c.translate(-p.x,-p.y);
+    c.drawImage(sky,0,0,W,H);
   }
-  cover(art.space);
-  if(!art.space.naturalWidth){c.fillStyle='#040d20';c.fillRect(0,0,W,H)}
   for(const s of stars) {
+    if(!s.visible)continue;
     const px=(s.x*W+W-(ship.x-W/2)*s.z)%W,py=(s.y*H+H-(ship.y-H/2)*s.z)%H;
     c.globalAlpha=.54+.4*Math.sin(s.phase+now*1.2);
     sparkle(px,py,s.r*U,s.color);
   }
   c.globalAlpha=1;
-  const colors=['#9996b6','#edab56','#44bdf3','#ec6e3e','#eaa974','#fed580','#65edf1','#2872ff'];
-  c.strokeStyle='#b8d9ff29';c.lineWidth=1;
-  for(const p of map){
-    const r=Math.hypot(p.x-sun.x,p.y-sun.y);
-    c.beginPath();c.arc(sun.x,sun.y,r,0,TAU);c.stroke();
-  }
-  const {x,y,r}=sun;
-  glow(x,y,r*1.68,'#ff861fa8');
-  glow(x,y,r*1.3,'#ffc131e6');
-  c.save();c.translate(x,y);c.rotate(now*.009);
-  orb(art.worlds,8,0,0,r*2.34);c.restore();
-  const font=clamp(U*.015,14,28);
-  map.forEach((p,i)=>{
-    const {x,y,r}=p;
-    const focused=i===near || i===goal?.id;
-    glow(x,y,r*1.59,colors[i]+(focused?'dc':'6c'));
-    if(focused) {
+  c.save();c.translate(sun.x,sun.y);c.rotate(now*.009);
+  orb(art.worlds,8,0,0,sun.r*2.34);c.restore();
+  map.forEach(({x,y,r},i)=>{
+    if(i===near || i===goal?.id) {
       const ring=r*1.24+U*.006+Math.sin(now*3)*.003*U;
       c.strokeStyle='#ffda8e';c.lineWidth=2;
       c.beginPath();c.arc(x,y,ring,0,TAU);c.stroke();
       c.strokeStyle='#ffda8e55';c.lineWidth=1;
       c.beginPath();c.arc(x,y,ring+6,0,TAU);c.stroke();
+      const font=clamp(U*.015,14,28);
+      c.textAlign='center';c.font='600 '+font+'px Outfit, sans-serif';c.fillStyle='#ffdb91';
+      c.fillText(worlds[i].name,x,y+r*1.16+font*1.26);
     }
-    orb(art.worlds,i,x,y,r*(i===5?4.23:2.35));
     if(has('flags',i))banner(x-.05*r,y-.91*r,clamp(U*.024,13,42),false);
-    c.save();c.textAlign='center';c.fillStyle=focused?'#ffdb91':'#ebf3ff';
-    c.font='600 '+font+'px Outfit, sans-serif';
-    c.shadowColor='#01030b';c.shadowBlur=5;
-    c.fillText(worlds[i].name,x,y+r*1.16+font*1.26);
-    c.restore();
   });
   const h=U*(portrait?.109:.078);
   if(ship.thrust>.15||heat>0){
@@ -424,7 +536,7 @@ function drawMap(dt,zoom=0) {
       .037*U,36*ship.thrust+heat*55,'#ffbb69');
   }
   dust(dt);
-  drawShip(ship.x,ship.y+Math.sin(now*2)*U*.002,h,ship.angle,.22+.61*ship.thrust,false,heat);
+  drawShip(ship.x,ship.y+(calm?0:Math.sin(now*2)*U*.0015*(1-ship.thrust)),h,ship.angle,.22+.61*ship.thrust,false,heat);
   c.restore();
 }
 function platform(y) {
@@ -616,7 +728,10 @@ $('goHome').onclick=()=>closePanel(true);
 $('modal').oncancel=e=>{e.preventDefault();closePanel()};
 $('modal').onclick=e=>{if(e.target===$('modal') && !e.target.matches(':hover'))closePanel()};
 canvas.onpointerdown=e=>{
-  if(mode==='flight'){waiting=0;goal={x:e.clientX,y:e.clientY}}
+  if(mode==='flight'){
+    const m=U*.03;waiting=0;pendingTap=null;
+    goal={x:clamp(e.clientX,m,W-m),y:clamp(e.clientY,m,H-m)};
+  }
   if(mode==='landed'&&e.clientY>H*.3)plant();
   if(mode==='reward'&&e.clientX<W*.34)takeoff();
 };
@@ -635,7 +750,7 @@ document.addEventListener('keydown',e=>{
   if(mode==='title')return;
   if(k==='Escape'&&!$('helpBtn').hidden){panel(false);return}
   if(mode==='flight'&&moveKeys.includes(k)){
-    held.add(k);impulse.set(k,now+.16);goal=null;waiting=0;
+    held.add(k);pendingTap=k;goal=null;waiting=0;
   }else if(k==='ArrowUp'&&['landed','code','reward'].includes(mode))takeoff();
   else if(k===' '||k==='Enter')action();
   else if(/^\d$/.test(k))digit(k);

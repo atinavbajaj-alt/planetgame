@@ -62,7 +62,7 @@ for(const world of worlds){
 }
 assert.equal(total(),8);
 `);
-for (const [width,height] of [[390,844],[1440,900],[1024,768],[531,694]]) {
+for (const [width,height] of [[390,844],[1440,900],[1024,768],[531,694],[768,1024],[800,800],[1366,768],[1920,1080],[375,667],[844,390],[1024,640],[320,568]]) {
   const check=testContext(width,height);
   check(`
     assert.equal(total(),8);
@@ -70,6 +70,9 @@ for (const [width,height] of [[390,844],[1440,900],[1024,768],[531,694]]) {
       planet=p.id;touchdown();
       assert.equal(factNumber,progress.visits[planet]-1>=5?(progress.visits[planet]-1)%5:0);
       beginFlight();
+      for(let frame=0; frame<180; frame++){age+=1/60;fly(1/60)}
+      assert.equal(near,-1,"departure should be in free space for "+p.name+" at "+W+"x"+H);
+      assert.equal(heat,0,"launch must clear the Sun");
       const target=(planet+1)%8;
       steer(target);
       for(let i=0;i<720 && near!==target;i++){now+=1/60;age+=1/60;fly(1/60)}
@@ -82,4 +85,61 @@ for (const [width,height] of [[390,844],[1440,900],[1024,768],[531,694]]) {
     assert.equal(mode,'flight');assert.equal(heat,0);
   `);
 }
-console.log('Passed: all 40 facts, '+Object.keys(data.scripts).length+' audio files, eight codes, persistence, 32 flight routes and four Sun recoveries.');
+console.log('Passed: all 40 facts, '+Object.keys(data.scripts).length+' audio files, eight codes, persistence, 96 flight routes and 12 Sun recoveries.');
+
+// Compare equal-duration inputs across refresh rates in open space.
+const routes = [30,60,120,144].map(hz=>{
+  const simulate=testContext(1280,720);
+  return simulate(`
+    beginFlight();ship.x=W*.35;ship.y=H*.12;
+    const dt=1/${hz};
+    function advance(frames){
+      const count=Math.round(frames);
+      for(let i=0;i<count;i++) {
+        const prev=ship.angle;
+        age+=dt;now+=dt;fly(dt);
+        assert.ok(Math.abs(ship.angle-prev)<=15*dt,'turn rate jumped');
+      }
+    }
+    const startX=ship.x;
+    held.add('ArrowRight');advance(${hz}/15);
+    const peak=ship.vx;
+    held.clear();advance(1);
+    assert.ok(ship.vx<peak,'coasts down immediately when released');
+    advance(${hz}*.5);
+    const tap=ship.x-startX;
+    assert.ok(tap>11 && tap<27,'a short tap must be a small correction');
+    assert.ok(Math.abs(ship.angle-Math.PI/2)<.001,'settles on last heading after key-up');
+    held.add('ArrowRight');advance(${hz}/2);
+    const cruise=ship.vx;
+    held.add('ArrowLeft');advance(${hz}/10);
+    assert.ok(ship.vx<0,'most recent key wins a reversal');
+    held.delete('ArrowRight');advance(${hz}*.4);
+    held.add('ArrowDown');advance(${hz}*.5);
+    assert.ok(Math.hypot(ship.vx,ship.vy)<cruise*1.02,'diagonal limit');
+    held.clear();advance(${hz}/2);
+    assert.ok(Math.hypot(ship.vx,ship.vy)<1,'stop without a long drift');
+    ({hz:${hz},x:ship.x,y:ship.y,tap});
+  `);
+});
+for(const sample of routes.slice(1,3)){
+  assert.ok(Math.hypot(sample.x-routes[0].x,sample.y-routes[0].y)<.05);
+}
+const steering=testContext(1280,720);
+steering(`
+  beginFlight();steer(7);let maxChange=0;
+  for(let i=0;i<600;i++){
+    let speed=Math.hypot(ship.vx,ship.vy);fly(1/120);
+    maxChange=Math.max(maxChange,Math.abs(speed-Math.hypot(ship.vx,ship.vy)));
+  }
+  assert.equal(near,7);
+  assert.ok(maxChange<U*.025,'no sudden brake near target');
+  assert.ok(!goal && ship.thrust<.002,'assisted flight settles');
+  ship.x=W*.55;ship.y=H*.1;
+  held.add('ArrowRight');
+  for(let i=0;i<500;i++)fly(1/120);
+  assert.ok(ship.vx<1,'decelerates at the edge');
+  held.add('ArrowLeft');fly(1/120);
+  assert.ok(ship.vx<0,'turns away immediately');
+`);
+console.log('Passed: steering and stopping at 30, 60, 120 and 144 Hz, assisted arrival and edge reversal.');
